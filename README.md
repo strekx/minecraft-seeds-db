@@ -52,6 +52,13 @@ source venv/bin/activate        # Windows PowerShell: venv\Scripts\Activate.ps1
 pip install flask
 ```
 
+- Create the DB:
+
+```text
+Use command `sqlite3 minecraft-seeds-db.sqlite < schema.sql` to create the needed DB file from the Schema file.
+```
+
+
 - Start the app:
 
 ```text
