@@ -2,9 +2,36 @@
 <html lang="en">
 <head>
     <meta charset="UTF-8">
-    <title>Title</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <link rel="stylesheet" href="{{ url_for('static', filename='main.css') }}">
+    <title>{% block title %}MSDB{% endblock %}</title>
 </head>
 <body>
-
+<header>
+    <h1>
+        <a href="/">MSDB</a>
+    </h1>
+    <nav>
+        <a href="/">Browse seeds</a>
+        {% if session.user_id %}
+            <a href="/new_seed">Add seed</a>
+            <a href="/users/{{ session.user_id }}">My profile</a>
+            <form action="{{ url_for('logout') }}" method="post">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <button type="submit">Sign out ({{ session.username }})</button>
+            </form>
+        {% else %}
+            <a href="/login">Sign in</a>
+            <a href="/register">Create new account</a>
+        {% endif %}
+    </nav>
+</header>
+<hr>
+<main>
+    {% for message in get_flashed_messages() %}
+        <p class="flash">{{ message }}</p>
+    {% endfor %}
+    {% block content %}{% endblock %}
+</main>
 </body>
 </html>
