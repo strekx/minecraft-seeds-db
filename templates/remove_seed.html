@@ -1,10 +1,11 @@
-<!DOCTYPE html>
-<html lang="en">
-<head>
-    <meta charset="UTF-8">
-    <title>Title</title>
-</head>
-<body>
-
-</body>
-</html>
+{% extends "layout.html" %}
+{% block title %}Delete seed{% endblock %}
+{% block content %}
+<h2>Delete seed</h2>
+<p>Are you sure you want to delete a seed "{{ seed.title }}"?</p>
+<form method="post">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <button type="submit" name="continue" value="1">Delete</button>
+  <a href="/">Cancel</a>
+</form>
+{% endblock %}
