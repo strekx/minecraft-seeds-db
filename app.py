@@ -1,329 +1,277 @@
-import re
-from functools import wraps
-from flask import Flask, g, request, session, redirect, abort, flash, url_for, get_flashed_messages
-from jinja2 import Environment, DictLoader
+import hmac
+import secrets
 import sqlite3
-from werkzeug.security import generate_password_hash, check_password_hash
+
+from flask import Flask
+from flask import abort, flash, redirect, render_template, request, session
+
+import config, db, seeds, users
 
 app = Flask(__name__)
-try:
-    from config import SECRET_KEY
-except ImportError:
-    raise SystemExit("Missing config.py file - create config.py and set SECRET_KEY according to repository README.: .")
+app.secret_key = config.secret_key
+app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
+app.config["SESSION_COOKIE_SECURE"] = config.session_cookie_secure
+db.initialize_database()
 
-app.secret_key = SECRET_KEY # for safely storing cookies and session data by flask
 
-LAUNCHER_EDITIONS = ["Java", "Bedrock"]
-GAME_VERSIONS = ["1.21", "1.20", "1.19"]
+def forbidden():
+    abort(403)
 
-# Database configuration
 
-def database():
-    if "database" not in g:
-        g.database = sqlite3.connect("minecraft-seeds-db.sqlite")
-        g.database.row_factory = sqlite3.Row
-    return g.database
+def not_found():
+    abort(404)
 
-def database_query(sql, *args):
-    return database().execute(sql, args).fetchall()
 
-def run_database(sql, *args):
-    database().execute(sql, args)
-    database().commit()
+def csrf_token():
+    token = session.get("_csrf_token")
+    if token is None:
+        token = secrets.token_urlsafe(32)
+        session["_csrf_token"] = token
+    return token
 
-@app.teardown_appcontext
-def close_database(_):
-    connection = g.pop("database", None)
-    if connection:
-        connection.close()
 
-with app.app_context():
-    database().executescript("""
-        CREATE TABLE IF NOT EXISTS users (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        username TEXT UNIQUE NOT NULL,
-        password TEXT NOT NULL);
+@app.context_processor
+def inject_csrf_token():
+    return {"csrf_token": csrf_token}
 
-        CREATE TABLE IF NOT EXISTS seeds (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        user_id INTEGER NOT NULL REFERENCES users(id),
-        title TEXT NOT NULL,
-        seed TEXT NOT NULL,
-        launcher_edition TEXT NOT NULL,
-        game_version TEXT NOT NULL,
-        description TEXT NOT NULL DEFAULT '');
-    """)
 
-# Form configurations and entered information validation
+@app.before_request
+def protect_from_csrf():
+    if request.method == "POST":
+        token = session.get("_csrf_token")
+        submitted_token = request.form.get("csrf_token", "")
+        if not token or not hmac.compare_digest(token, submitted_token):
+            abort(400)
 
-def form(name, label, type="text", **kwargs):
-    return dict(name=name, label=label, type=type, **kwargs)
 
-LOGIN_FORM = [form("username", "Username", max=32),
-              form("password", "Password", "password", max=64)]
+def require_login():
+    if "user_id" not in session:
+        forbidden()
 
-REGISTER_FORM = [form("username", "Username", max=32),
-                 form("password", "Password", "password", min=4, max=64),
-                 form("password_confirmation", "Confirm password", "password", max=64)]
 
-SEED_FORM = [form("title", "Seed title", max=64),
-             form("seed", "Seed number", max=64),
-             form("launcher_edition", "Launcher edition", "select", options=LAUNCHER_EDITIONS),
-             form("game_version", "Game version", "select", options=GAME_VERSIONS),
-             form("description", "Description", "textarea", max=500, optional=True)]
+def get_own_seed(seed_id):
+    seed = seeds.get_seed(seed_id)
+    if not seed:
+        not_found()
+    if seed["user_id"] != session["user_id"]:
+        forbidden()
+    return seed
 
-SEED_FILTERS = [form("q", "Search", max=64, optional=True),
-                form("launcher_edition", "Launcher edition", "select", options=LAUNCHER_EDITIONS, any_label="All", optional=True),
-                form("game_version", "Game version", "select", options=GAME_VERSIONS, any_label="All", optional=True)]
 
-def get_fields_from_forms(fields):
-    return {f["name"]: request.form.get(f["name"], "") if f["type"] == "password"
-            else request.form.get(f["name"], "").strip()
-            for f in fields}
+def read_seed_form():
+    keys = ("title", "seed", "launcher_edition", "game_version", "description")
+    values = {key: request.form.get(key, "").strip() for key in keys}
+    values["category_ids"] = request.form.getlist("category_ids")
+    return values
 
-def check_field(fields, value):
-    errors = []
-    for f in fields:
-        val, label = value.get(f["name"], ""), f["label"]
-        if not val:
-            if not f.get("optional"):
-                errors.append(f"{label} is required.")
-            continue
-        lo, hi = f.get("min", 1), f.get("max", 100)
-        if not lo <= len(val) <= hi:
-            errors.append(f"{label} must be between {lo} and {hi} characters.")
-        elif f["type"] == "select" and val not in f["options"]:
-            errors.append(f"{label} must be one of: {', '.join(f['options'])}.")
-        elif f.get("pattern") and not re.fullmatch(f["pattern"], val):
-            errors.append(f"{label} has an invalid format.")
-    return errors
 
-def render(name, **context):
-    return env.get_template(name).render(context)
+def show_seed_form(heading, values, errors):
+    return render_template("add_edit_seed.html", heading=heading, values=values,
+                           errors=errors,
+                           launcher_editions=seeds.LAUNCHER_EDITIONS,
+                           game_versions=seeds.GAME_VERSIONS,
+                           categories=seeds.get_categories())
 
-def page(title, fields, submit, values, errors=(), alt=None):
-    return render("form.html", title=title, fields=fields, submit=submit,
-                  v=values, errors=errors, alt=alt)
-
-def login_is_required(view):
-    @wraps(view)
-    def wrapper(*args, **kwargs):
-        if "user_id" not in session:
-            return redirect("/login")
-        return view(*args, **kwargs)
-    return wrapper
-
-# Routes of an app
 
 @app.route("/")
 def index():
-    sql = ("SELECT seeds.*, users.username FROM seeds "
-           "JOIN users ON users.id = seeds.user_id WHERE 1=1")
-    args = []
-    text = request.args.get("q", "").strip()
-    if text:
-        sql += " AND (title LIKE ? OR description LIKE ? OR seed LIKE ?)"
-        args += [f"%{text}%"] * 3
-    for key in ("launcher_edition", "game_version"):
-        if request.args.get(key):
-            sql += f" AND {key} = ?"
-            args.append(request.args[key])
-    seeds = database_query(sql + " ORDER BY seeds.id DESC", *args)
-    return render("index.html", title="Minecraft Seeds Database", seeds=seeds, filters=SEED_FILTERS)
+    q = request.args.get("q", "").strip()
+    launcher_edition = request.args.get("launcher_edition", "")
+    game_version = request.args.get("game_version", "")
+    found = seeds.get_seeds(q, launcher_edition, game_version)
+    return render_template("index.html", seeds=found, q=q,
+                           launcher_edition=launcher_edition,
+                           game_version=game_version,
+                           launcher_editions=seeds.LAUNCHER_EDITIONS,
+                           game_versions=seeds.GAME_VERSIONS)
+
+
+@app.route("/new_seed", methods=["GET", "POST"])
+def new_seed():
+    require_login()
+    if request.method == "GET":
+        return show_seed_form("Add seed", {"category_ids": []}, [])
+
+    values = read_seed_form()
+    errors = seeds.validate_seed(values)
+    if errors:
+        return show_seed_form("Add seed", values, errors)
+    seed_id = seeds.add_seed(session["user_id"], values)
+    flash("Seed post created.")
+    return redirect(f"/seed/{seed_id}")
+
+
+@app.route("/seed/<int:seed_id>")
+def seed_detail(seed_id):
+    seed = seeds.get_seed(seed_id)
+    if not seed:
+        not_found()
+    is_owner = session.get("user_id") == seed["user_id"]
+    return render_template(
+        "seed_detail.html",
+        seed=seed,
+        categories=seeds.get_seed_categories(seed_id),
+        locations=seeds.get_seed_locations(seed_id, include_pending=is_owner),
+        is_owner=is_owner,
+        errors=[],
+        location_values={},
+        location_names=seeds.LOCATION_NAMES,
+    )
+
+
+@app.route("/users/<int:user_id>")
+def user_profile(user_id):
+    profile = users.get_profile(user_id)
+    if not profile:
+        not_found()
+    return render_template(
+        "user_profile.html",
+        profile=profile,
+        seeds=[
+            {
+                **dict(seed),
+                "categories": seeds.get_seed_categories(seed["id"]),
+            }
+            for seed in users.get_user_seeds(user_id)
+        ],
+    )
+
+
+@app.route("/edit/<int:seed_id>", methods=["GET", "POST"])
+def edit_seed(seed_id):
+    require_login()
+    seed = get_own_seed(seed_id)
+    if request.method == "GET":
+        values = dict(seed)
+        values["category_ids"] = [
+            str(category["id"]) for category in seeds.get_seed_categories(seed_id)
+        ]
+        return show_seed_form("Edit seed", values, [])
+
+    values = read_seed_form()
+    errors = seeds.validate_seed(values)
+    if errors:
+        return show_seed_form("Edit seed", values, errors)
+    seeds.update_seed(seed["id"], session["user_id"], values)
+    flash("Seed post updated.")
+    return redirect(f"/seed/{seed_id}")
+
+
+@app.route("/remove/<int:seed_id>", methods=["GET", "POST"])
+def remove_seed(seed_id):
+    require_login()
+    seed = get_own_seed(seed_id)
+    if request.method == "GET":
+        return render_template("remove_seed.html", seed=seed)
+
+    if "continue" in request.form:
+        seeds.remove_seed(seed["id"], session["user_id"])
+        flash("Seed post deleted.")
+    return redirect(f"/users/{session['user_id']}")
+
+
+@app.route("/seed/<int:seed_id>/locations", methods=["POST"])
+def add_seed_location(seed_id):
+    require_login()
+    seed = seeds.get_seed(seed_id)
+    if not seed:
+        not_found()
+    is_owner = seed["user_id"] == session["user_id"]
+
+    values = {
+        key: request.form.get(key, "").strip()
+        for key in ("name", "x", "y", "z", "description")
+    }
+    errors = seeds.validate_location(values)
+    if errors:
+        return render_template(
+            "seed_detail.html",
+            seed=seed,
+            categories=seeds.get_seed_categories(seed_id),
+            locations=seeds.get_seed_locations(
+                seed_id, include_pending=is_owner
+            ),
+            is_owner=is_owner,
+            errors=errors,
+            location_values=values,
+            location_names=seeds.LOCATION_NAMES,
+        )
+    seeds.add_location(
+        seed_id, session["user_id"], values, approved=is_owner
+    )
+    if is_owner:
+        flash("Location added to your seed.")
+    else:
+        flash("Location submitted for the seed owner to review.")
+    return redirect(f"/seed/{seed_id}")
+
+
+@app.route(
+    "/seed/<int:seed_id>/locations/<int:location_id>/<decision>",
+    methods=["POST"],
+)
+def moderate_seed_location(seed_id, location_id, decision):
+    require_login()
+    get_own_seed(seed_id)
+    if decision not in ("approve", "reject"):
+        not_found()
+    if not seeds.moderate_location(
+        seed_id, location_id, decision == "approve"
+    ):
+        not_found()
+    if decision == "approve":
+        flash("Location approved and published.")
+    else:
+        flash("Location suggestion rejected.")
+    return redirect(f"/seed/{seed_id}")
+
 
 @app.route("/register", methods=["GET", "POST"])
 def register():
-    errors = []
-    v = get_fields_from_forms(REGISTER_FORM) if request.method == "POST" else {}
-    if request.method == "POST":
-        errors = check_field(REGISTER_FORM, v)
-        if not errors and v["password"] != v["password_confirmation"]:
-            errors.append("Passwords do not match.")
-        if not errors:
-            try:
-                run_database("INSERT INTO users (username, password) VALUES (?, ?)",
-                             v["username"], generate_password_hash(v["password"]))
-                flash("Account created successfully. You can now sign in.")
-                return redirect("/login")
-            except sqlite3.IntegrityError:
-                errors.append("Username already exists.")
-    return page("Create an account", REGISTER_FORM, "Create account", v, errors,
-                ("Already have an account?", "Log in", "/login"))
+    if request.method == "GET":
+        return render_template("register.html", values={}, errors=[])
+
+    username = request.form.get("username", "").strip()
+    password1 = request.form.get("password1", "")
+    password2 = request.form.get("password2", "")
+
+    errors = users.validate_user_registration(username, password1, password2)
+    if not errors:
+        try:
+            users.create_user(username, password1)
+        except sqlite3.IntegrityError:
+            errors.append("Username already exists.")
+        else:
+            flash("Account created successfully. You can now sign in.")
+            return redirect("/login")
+    return render_template("register.html", values={"username": username},
+                           errors=errors)
+
 
 @app.route("/login", methods=["GET", "POST"])
 def login():
-    errors = []
-    v = get_fields_from_forms(LOGIN_FORM) if request.method == "POST" else {}
-    if request.method == "POST":
-        errors = check_field(LOGIN_FORM, v)
-        if not errors:
-            rows = database_query("SELECT * FROM users WHERE username = ?", v["username"])
-            if rows and check_password_hash(rows[0]["password"], v["password"]):
-                session.clear()
-                session["user_id"] = rows[0]["id"]
-                session["username"] = rows[0]["username"]
-                return redirect("/")
-            errors.append("Invalid username or password.")
-    return page("Sign in", LOGIN_FORM, "Sign in", v, errors,
-                ("No account yet?", "Create one", "/register"))
+    if request.method == "GET":
+        return render_template("login.html", values={}, errors=[])
 
-@app.route("/logout")
+    username = request.form.get("username", "").strip()
+    password = request.form.get("password", "")
+
+    user = users.check_login(username, password)
+    if user:
+        session.clear()
+        session["user_id"] = user["id"]
+        session["username"] = user["username"]
+        flash("Signed in successfully.")
+        return redirect("/")
+    return render_template("login.html", values={"username": username},
+                           errors=["Invalid username or password."])
+
+
+@app.route("/logout", methods=["POST"])
 def logout():
     session.clear()
     return redirect("/")
 
-@app.route("/seed/new", methods=["GET", "POST"])
-@app.route("/seed/<int:seed_id>/edit", methods=["GET", "POST"])
-@login_is_required
-def seed_form(seed_id=None):
-    row = None
-    if seed_id:
-        rows = database_query("SELECT * FROM seeds WHERE id = ?", seed_id)
-        if not rows:
-            abort(404)
-        row = rows[0]
-        if row["user_id"] != session["user_id"]:
-            abort(403)
-
-    errors = []
-    if request.method == "POST":
-        v = get_fields_from_forms(SEED_FORM)
-        errors = check_field(SEED_FORM, v)
-        if not errors:
-            values = [v[f["name"]] for f in SEED_FORM]
-            if seed_id:
-                run_database("UPDATE seeds SET title=?, seed=?, launcher_edition=?, "
-                             "game_version=?, description=? WHERE id = ?", *values, seed_id)
-            else:
-                run_database("INSERT INTO seeds (title, seed, launcher_edition, game_version, "
-                             "description, user_id) VALUES (?, ?, ?, ?, ?, ?)",
-                             *values, session["user_id"])
-            return redirect("/")
-    else:
-        v = dict(row) if row else {}
-
-    heading = "Edit seed" if seed_id else "Add seed"
-    return page(heading, SEED_FORM, heading, v, errors)
-
-@app.route("/seed/<int:seed_id>/delete", methods=["POST"])
-@login_is_required
-def delete_seed(seed_id):
-    run_database("DELETE FROM seeds WHERE id = ? AND user_id = ?", seed_id, session["user_id"])
-    return redirect("/")
-
-# Minimal template for the app
-
-TEMPLATES = {
-
-    "base.html": """<!doctype html>
-<html lang="en">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>MSDB</title>
-</head>
-<body>
-    <header>
-        <h1><a href="/">MSDB</a></h1>
-        <nav>
-            <a href="/">Browse seeds</a>
-            {% if session.user_id %}
-                <a href="/seed/new">Add seed</a>
-                <a href="/logout">Sign out ({{ session.username }})</a>
-            {% else %}
-                <a href="/login">Sign in</a>
-                <a href="/register">Create new account</a>
-            {% endif %}
-        </nav>
-    </header>
-    <br>
-    <main>
-        {% for m in get_flashed_messages() %}<p>{{ m }}</p>{% endfor %}
-        {% block content %}{% endblock %}
-    </main>
-</body>
-</html>""",
-
-    "macros.html": """{% macro field(f, v) %}
-<div>
-    <label for="{{ f.name }}">{{ f.label }}</label><br>
-    {% if f.type == 'select' %}
-        <select id="{{ f.name }}" name="{{ f.name }}">
-            {% if f.any_label %}<option value="">{{ f.any_label }}</option>{% endif %}
-            {% for o in f.options %}
-                <option value="{{ o }}" {{ 'selected' if v.get(f.name) == o }}>{{ o }}</option>
-            {% endfor %}
-        </select>
-    {% elif f.type == 'textarea' %}
-        <textarea id="{{ f.name }}" name="{{ f.name }}" rows="4" maxlength="{{ f.max }}">{{ v.get(f.name, '') }}</textarea>
-    {% else %}
-        <input type="{{ f.type }}" id="{{ f.name }}" name="{{ f.name }}"
-               value="{{ '' if f.type == 'password' else v.get(f.name, '') }}"
-               {% if f.max %}maxlength="{{ f.max }}"{% endif %}
-               {% if f.min %}minlength="{{ f.min }}"{% endif %}
-               {% if f.pattern %}pattern="{{ f.pattern }}"{% endif %}
-               {% if not f.optional %}required{% endif %}>
-    {% endif %}
-</div>
-<br>
-{% endmacro %}""",
-
-    "form.html": """{% extends "base.html" %}
-{% from "macros.html" import field %}
-{% block content %}
-<section>
-    <h1>{{ title }}</h1>
-    {% for e in errors %}<p>{{ e }}</p>{% endfor %}
-    <form method="post">
-        {% for f in fields %}{{ field(f, v) }}{% endfor %}
-        <button type="submit">{{ submit }}</button>
-    </form>
-    <br>
-    {% if alt %}<p>{{ alt[0] }} <a href="{{ alt[2] }}">{{ alt[1] }}</a></p>{% endif %}
-</section>
-{% endblock %}""",
-
-    "index.html": """{% extends "base.html" %}
-{% from "macros.html" import field %}
-{% block content %}
-<section>
-    <h1>MSDB: small collection of good Minecraft seeds.</h1>
-</section>
-<br>
-
-<form method="get">
-    {% for f in filters %}{{ field(f, request.args) }}{% endfor %}
-    <button type="submit">Search</button>
-</form>
-<br>
-
-<section>
-    {% for s in seeds %}
-    <article>
-        <p><h4>{{ s.launcher_edition }}</h4> | <h4>{{ s.game_version }}</h4> | <h4>{{ s.seed }}</h4></p>
-        <h2>{{ s.title }}</h2>
-        <p>{{ s.description }}</p>
-        <p>by {{ s.username }}</p>
-        {% if s.user_id == session.user_id %}
-        <div>
-            <a href="/seed/{{ s.id }}/edit">Edit</a>
-            <form method="post" action="/seed/{{ s.id }}/delete">
-                <button type="submit">Delete</button>
-            </form>
-        </div>
-        {% endif %}
-    </article>
-    <br>
-    {% else %}
-    <p>No seeds found.</p>
-    {% endfor %}
-</section>
-{% endblock %}""",
-}
-
-env = Environment(loader=DictLoader(TEMPLATES), autoescape=True)
-env.globals.update(session=session, request=request, url_for=url_for,
-                   get_flashed_messages=get_flashed_messages)
 
 if __name__ == "__main__":
     app.run(debug=True)

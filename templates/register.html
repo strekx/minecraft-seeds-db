@@ -1,0 +1,24 @@
+{% extends "layout.html" %}
+{% block title %}Create an account{% endblock %}
+{% block content %}
+<h2>Create an account</h2>
+{% for error in errors %}<p class="error">{{ error }}</p>{% endfor %}
+<p>Choose a username of 1 to 32 English letters and numbers only, with no spaces or symbols. Your password must be 4 to 64 characters, and both password entries must match.</p>
+<form method="post">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <p>
+    <label for="username">Username</label><br>
+    <input type="text" id="username" name="username" value="{{ values.username }}" maxlength="32" required>
+  </p>
+  <p>
+    <label for="password1">Password</label><br>
+    <input type="password" id="password1" name="password1" minlength="4" maxlength="64" required>
+  </p>
+  <p>
+    <label for="password2">Confirm password</label><br>
+    <input type="password" id="password2" name="password2" minlength="4" maxlength="64" required>
+  </p>
+  <button type="submit">Create account</button>
+</form>
+<p>Already have an account? <a href="/login">Log in</a></p>
+{% endblock %}

@@ -1,0 +1,221 @@
+import re
+
+import db
+
+LAUNCHER_EDITIONS = ["Java", "Bedrock"]
+GAME_VERSIONS = ["1.21", "1.20", "1.19"]
+LOCATION_NAMES = [
+    "Ancient City",
+    "Bastion Remnant",
+    "Desert Pyramid",
+    "End City",
+    "Igloo",
+    "Jungle Temple",
+    "Mineshaft",
+    "Nether Fortress",
+    "Ocean Monument",
+    "Pillager Outpost",
+    "Ruined Portal",
+    "Shipwreck",
+    "Spawn",
+    "Stronghold",
+    "Trial Chamber",
+    "Village",
+    "Witch Hut",
+    "Woodland Mansion",
+    "Other Landmark",
+]
+
+
+def validate_seed(values):
+    errors = []
+    if not 1 <= len(values["title"]) <= 64:
+        errors.append("Seed title must be between 1 and 64 characters.")
+    if not 1 <= len(values["seed"]) <= 64:
+        errors.append("Seed number must be between 1 and 64 characters.")
+    if values["launcher_edition"] not in LAUNCHER_EDITIONS:
+        errors.append("Launcher edition must be one of: " + ", ".join(LAUNCHER_EDITIONS) + ".")
+    if values["game_version"] not in GAME_VERSIONS:
+        errors.append("Game version must be one of: " + ", ".join(GAME_VERSIONS) + ".")
+    if len(values["description"]) > 500:
+        errors.append("Description must be at most 500 characters.")
+    category_ids = values.get("category_ids", [])
+    valid_category_ids = {
+        str(category["id"]) for category in get_categories()
+    }
+    if not category_ids:
+        errors.append("Select at least one category.")
+    elif any(category_id not in valid_category_ids for category_id in category_ids):
+        errors.append("Select only available categories.")
+    return errors
+
+
+def get_categories():
+    return db.query_database("SELECT id, name FROM categories ORDER BY name")
+
+
+def get_seed_categories(seed_id):
+    return db.query_database(
+        """SELECT categories.id, categories.name
+           FROM categories
+           JOIN seed_categories ON seed_categories.category_id = categories.id
+           WHERE seed_categories.seed_id = ?
+           ORDER BY categories.name""",
+        [seed_id],
+    )
+
+
+def get_seeds(q="", launcher_edition="", game_version=""):
+    sql = """SELECT seeds.id, seeds.user_id, seeds.title, seeds.seed,
+                    seeds.launcher_edition, seeds.game_version,
+                    seeds.description, users.username
+             FROM seeds JOIN users ON users.id = seeds.user_id
+             WHERE 1 = 1"""
+    params = []
+    if q:
+        sql += " AND (seeds.title LIKE ? OR seeds.description LIKE ? OR seeds.seed LIKE ?)"
+        params += [f"%{q}%"] * 3
+    if launcher_edition:
+        sql += " AND seeds.launcher_edition = ?"
+        params.append(launcher_edition)
+    if game_version:
+        sql += " AND seeds.game_version = ?"
+        params.append(game_version)
+    sql += " ORDER BY seeds.id DESC"
+    return db.query_database(sql, params)
+
+
+def get_seed(seed_id):
+    result = db.query_database(
+        """SELECT seeds.*, users.username
+           FROM seeds JOIN users ON users.id = seeds.user_id
+           WHERE seeds.id = ?""",
+        [seed_id],
+    )
+    return result[0] if result else None
+
+
+def get_seed_locations(seed_id, include_pending=False):
+    sql = """SELECT seed_locations.*, users.username
+             FROM seed_locations
+             JOIN users ON users.id = seed_locations.user_id
+             WHERE seed_locations.seed_id = ?"""
+    if not include_pending:
+        # Only the seed owner should see suggestions awaiting approval.
+        sql += " AND seed_locations.approved = 1"
+    sql += " ORDER BY seed_locations.id DESC"
+    return db.query_database(sql, [seed_id])
+
+
+def validate_location(values):
+    errors = []
+    if values["name"] not in LOCATION_NAMES:
+        errors.append("Select a location name from the list.")
+    for axis in ("x", "y", "z"):
+        if not re.fullmatch(r"-?[0-9]+", values[axis]):
+            errors.append(f"{axis.upper()} coordinate must be a whole number.")
+            continue
+        coordinate = int(values[axis])
+        if coordinate < -2147483648 or coordinate > 2147483647:
+            errors.append(f"{axis.upper()} coordinate is out of range.")
+    if len(values["description"]) > 500:
+        errors.append("Location description must be at most 500 characters.")
+    return errors
+
+
+def add_location(seed_id, user_id, values, approved=False):
+    db.execute_query(
+        """INSERT INTO seed_locations
+               (seed_id, user_id, name, x, y, z, description, approved)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
+        [
+            seed_id,
+            user_id,
+            values["name"],
+            int(values["x"]),
+            int(values["y"]),
+            int(values["z"]),
+            values["description"],
+            int(approved),
+        ],
+    )
+
+
+def moderate_location(seed_id, location_id, approved):
+    connection = db.get_database_connection()
+    try:
+        if approved:
+            cursor = connection.execute(
+                """UPDATE seed_locations SET approved = 1
+                   WHERE id = ? AND seed_id = ? AND approved = 0""",
+                [location_id, seed_id],
+            )
+        else:
+            cursor = connection.execute(
+                """DELETE FROM seed_locations
+                   WHERE id = ? AND seed_id = ? AND approved = 0""",
+                [location_id, seed_id],
+            )
+        connection.commit()
+        return cursor.rowcount > 0
+    finally:
+        connection.close()
+
+
+def add_seed(user_id, values):
+    connection = db.get_database_connection()
+    try:
+        cursor = connection.execute(
+            """INSERT INTO seeds
+                   (user_id, title, seed, launcher_edition, game_version, description)
+               VALUES (?, ?, ?, ?, ?, ?)""",
+            [
+                user_id,
+                values["title"],
+                values["seed"],
+                values["launcher_edition"],
+                values["game_version"],
+                values["description"],
+            ],
+        )
+        seed_id = cursor.lastrowid
+        connection.executemany(
+            "INSERT INTO seed_categories (seed_id, category_id) VALUES (?, ?)",
+            [(seed_id, int(category_id)) for category_id in values["category_ids"]],
+        )
+        connection.commit()
+        return seed_id
+    finally:
+        connection.close()
+
+
+def update_seed(seed_id, user_id, values):
+    connection = db.get_database_connection()
+    try:
+        connection.execute(
+            """UPDATE seeds
+               SET title = ?, seed = ?, launcher_edition = ?, game_version = ?, description = ?
+               WHERE id = ? AND user_id = ?""",
+            [
+                values["title"],
+                values["seed"],
+                values["launcher_edition"],
+                values["game_version"],
+                values["description"],
+                seed_id,
+                user_id,
+            ],
+        )
+        connection.execute("DELETE FROM seed_categories WHERE seed_id = ?", [seed_id])
+        connection.executemany(
+            "INSERT INTO seed_categories (seed_id, category_id) VALUES (?, ?)",
+            [(seed_id, int(category_id)) for category_id in values["category_ids"]],
+        )
+        connection.commit()
+    finally:
+        connection.close()
+
+
+def remove_seed(seed_id, user_id):
+    db.execute_query("DELETE FROM seeds WHERE id = ? AND user_id = ?",
+                     [seed_id, user_id])

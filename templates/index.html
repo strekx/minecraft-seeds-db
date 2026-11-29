@@ -1,0 +1,43 @@
+{% extends "layout.html" %}
+{% block content %}
+<h2>MSDB: collection of good Minecraft seeds.</h2>
+
+<form action="/" method="get">
+  <p>
+    <label for="q">Search</label><br>
+    <input type="text" id="q" name="q" value="{{ q }}" maxlength="64">
+  </p>
+  <p>
+    <label for="launcher_edition">Launcher edition</label><br>
+    <select id="launcher_edition" name="launcher_edition">
+      <option value="">All</option>
+      {% for edition in launcher_editions %}
+        <option value="{{ edition }}" {% if edition == launcher_edition %}selected{% endif %}>{{ edition }}</option>
+      {% endfor %}
+    </select>
+  </p>
+  <p>
+    <label for="game_version">Game version</label><br>
+    <select id="game_version" name="game_version">
+      <option value="">All</option>
+      {% for version in game_versions %}
+        <option value="{{ version }}" {% if version == game_version %}selected{% endif %}>{{ version }}</option>
+      {% endfor %}
+    </select>
+  </p>
+  <button type="submit">Search</button>
+</form>
+<hr>
+
+{% for s in seeds %}
+<article>
+  <h3><a href="/seed/{{ s.id }}">{{ s.title }}</a></h3>
+  <p>{{ s.launcher_edition }} | {{ s.game_version }} | Seed: {{ s.seed }}</p>
+  <p>{{ s.description }}</p>
+  <p>by <a href="/users/{{ s.user_id }}">{{ s.username }}</a></p>
+</article>
+<hr>
+{% else %}
+<p>No seeds found.</p>
+{% endfor %}
+{% endblock %}

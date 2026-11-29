@@ -1,3 +1,7 @@
+import os
 import secrets
 
-SECRET_KEY = secrets.token_hex(32)
+secret_key = os.environ.get("FLASK_SECRET_KEY") or secrets.token_urlsafe(32)
+session_cookie_secure = (
+    os.environ.get("FLASK_SESSION_COOKIE_SECURE", "").lower() == "true"
+)
