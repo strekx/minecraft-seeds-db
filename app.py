@@ -5,7 +5,7 @@ import sqlite3
 from flask import Flask
 from flask import abort, flash, redirect, render_template, request, session
 
-import config, db, seeds, users
+import categories, config, db, seeds, users
 
 app = Flask(__name__)
 app.secret_key = config.secret_key
@@ -68,9 +68,9 @@ def read_seed_form():
 def show_seed_form(heading, values, errors):
     return render_template("add_edit_seed.html", heading=heading, values=values,
                            errors=errors,
-                           launcher_editions=seeds.LAUNCHER_EDITIONS,
-                           game_versions=seeds.GAME_VERSIONS,
-                           categories=seeds.get_categories())
+                           launcher_editions=seeds.get_launcher_editions(),
+                           game_versions=seeds.get_game_versions(),
+                           categories=categories.get_categories())
 
 
 @app.route("/")
@@ -82,8 +82,8 @@ def index():
     return render_template("index.html", seeds=found, q=q,
                            launcher_edition=launcher_edition,
                            game_version=game_version,
-                           launcher_editions=seeds.LAUNCHER_EDITIONS,
-                           game_versions=seeds.GAME_VERSIONS)
+                           launcher_editions=seeds.get_launcher_editions(),
+                           game_versions=seeds.get_game_versions())
 
 
 @app.route("/new_seed", methods=["GET", "POST"])
@@ -110,12 +110,12 @@ def seed_detail(seed_id):
     return render_template(
         "seed_detail.html",
         seed=seed,
-        categories=seeds.get_seed_categories(seed_id),
+        categories=categories.get_seed_categories(seed_id),
         locations=seeds.get_seed_locations(seed_id, include_pending=is_owner),
         is_owner=is_owner,
         errors=[],
         location_values={},
-        location_names=seeds.LOCATION_NAMES,
+        location_names=seeds.get_location_names(),
     )
 
 
@@ -130,9 +130,9 @@ def user_profile(user_id):
         seeds=[
             {
                 **dict(seed),
-                "categories": seeds.get_seed_categories(seed["id"]),
+                "categories": categories.get_seed_categories(seed["id"]),
             }
-            for seed in users.get_user_seeds(user_id)
+            for seed in seeds.get_user_seeds(user_id)
         ],
     )
 
@@ -144,7 +144,7 @@ def edit_seed(seed_id):
     if request.method == "GET":
         values = dict(seed)
         values["category_ids"] = [
-            str(category["id"]) for category in seeds.get_seed_categories(seed_id)
+            str(category["id"]) for category in categories.get_seed_categories(seed_id)
         ]
         return show_seed_form("Edit seed", values, [])
 
@@ -167,7 +167,7 @@ def remove_seed(seed_id):
     if "continue" in request.form:
         seeds.remove_seed(seed["id"], session["user_id"])
         flash("Seed post deleted.")
-    return redirect(f"/users/{session['user_id']}")
+    return redirect("/")
 
 
 @app.route("/seed/<int:seed_id>/locations", methods=["POST"])
@@ -187,14 +187,14 @@ def add_seed_location(seed_id):
         return render_template(
             "seed_detail.html",
             seed=seed,
-            categories=seeds.get_seed_categories(seed_id),
+            categories=categories.get_seed_categories(seed_id),
             locations=seeds.get_seed_locations(
                 seed_id, include_pending=is_owner
             ),
             is_owner=is_owner,
             errors=errors,
             location_values=values,
-            location_names=seeds.LOCATION_NAMES,
+            location_names=seeds.get_location_names(),
         )
     seeds.add_location(
         seed_id, session["user_id"], values, approved=is_owner
