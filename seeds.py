@@ -1,68 +1,52 @@
 import re
 
+import categories
 import db
 
-LAUNCHER_EDITIONS = ["Java", "Bedrock"]
-GAME_VERSIONS = ["1.21", "1.20", "1.19"]
-LOCATION_NAMES = [
-    "Ancient City",
-    "Bastion Remnant",
-    "Desert Pyramid",
-    "End City",
-    "Igloo",
-    "Jungle Temple",
-    "Mineshaft",
-    "Nether Fortress",
-    "Ocean Monument",
-    "Pillager Outpost",
-    "Ruined Portal",
-    "Shipwreck",
-    "Spawn",
-    "Stronghold",
-    "Trial Chamber",
-    "Village",
-    "Witch Hut",
-    "Woodland Mansion",
-    "Other Landmark",
-]
+def get_launcher_editions():
+    rows = db.query_database(
+        "SELECT name FROM launcher_editions ORDER BY sort_order, id"
+    )
+    return [row["name"] for row in rows]
+
+
+def get_game_versions():
+    rows = db.query_database(
+        "SELECT name FROM game_versions ORDER BY sort_order, id"
+    )
+    return [row["name"] for row in rows]
+
+
+def get_location_names():
+    rows = db.query_database(
+        "SELECT name FROM location_names ORDER BY sort_order, id"
+    )
+    return [row["name"] for row in rows]
 
 
 def validate_seed(values):
     errors = []
+    launcher_editions = get_launcher_editions()
+    game_versions = get_game_versions()
     if not 1 <= len(values["title"]) <= 64:
         errors.append("Seed title must be between 1 and 64 characters.")
     if not 1 <= len(values["seed"]) <= 64:
         errors.append("Seed number must be between 1 and 64 characters.")
-    if values["launcher_edition"] not in LAUNCHER_EDITIONS:
-        errors.append("Launcher edition must be one of: " + ", ".join(LAUNCHER_EDITIONS) + ".")
-    if values["game_version"] not in GAME_VERSIONS:
-        errors.append("Game version must be one of: " + ", ".join(GAME_VERSIONS) + ".")
+    if values["launcher_edition"] not in launcher_editions:
+        errors.append("Launcher edition must be one of: " + ", ".join(launcher_editions) + ".")
+    if values["game_version"] not in game_versions:
+        errors.append("Game version must be one of: " + ", ".join(game_versions) + ".")
     if len(values["description"]) > 500:
         errors.append("Description must be at most 500 characters.")
     category_ids = values.get("category_ids", [])
     valid_category_ids = {
-        str(category["id"]) for category in get_categories()
+        str(category["id"]) for category in categories.get_categories()
     }
     if not category_ids:
         errors.append("Select at least one category.")
     elif any(category_id not in valid_category_ids for category_id in category_ids):
         errors.append("Select only available categories.")
     return errors
-
-
-def get_categories():
-    return db.query_database("SELECT id, name FROM categories ORDER BY name")
-
-
-def get_seed_categories(seed_id):
-    return db.query_database(
-        """SELECT categories.id, categories.name
-           FROM categories
-           JOIN seed_categories ON seed_categories.category_id = categories.id
-           WHERE seed_categories.seed_id = ?
-           ORDER BY categories.name""",
-        [seed_id],
-    )
 
 
 def get_seeds(q="", launcher_edition="", game_version=""):
@@ -83,6 +67,16 @@ def get_seeds(q="", launcher_edition="", game_version=""):
         params.append(game_version)
     sql += " ORDER BY seeds.id DESC"
     return db.query_database(sql, params)
+
+
+def get_user_seeds(user_id):
+    return db.query_database(
+        """SELECT id, user_id, title, seed, launcher_edition, game_version, description
+           FROM seeds
+           WHERE user_id = ?
+           ORDER BY id DESC""",
+        [user_id],
+    )
 
 
 def get_seed(seed_id):
@@ -109,7 +103,7 @@ def get_seed_locations(seed_id, include_pending=False):
 
 def validate_location(values):
     errors = []
-    if values["name"] not in LOCATION_NAMES:
+    if values["name"] not in get_location_names():
         errors.append("Select a location name from the list.")
     for axis in ("x", "y", "z"):
         if not re.fullmatch(r"-?[0-9]+", values[axis]):
