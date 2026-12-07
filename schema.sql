@@ -20,6 +20,54 @@ CREATE TABLE IF NOT EXISTS categories (
     name TEXT UNIQUE NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS launcher_editions (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT UNIQUE NOT NULL,
+    sort_order INTEGER NOT NULL
+);
+
+INSERT OR IGNORE INTO launcher_editions (name, sort_order) VALUES
+    ('Java', 1),
+    ('Bedrock', 2);
+
+CREATE TABLE IF NOT EXISTS game_versions (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT UNIQUE NOT NULL,
+    sort_order INTEGER NOT NULL
+);
+
+INSERT OR IGNORE INTO game_versions (name, sort_order) VALUES
+    ('1.21', 1),
+    ('1.20', 2),
+    ('1.19', 3);
+
+CREATE TABLE IF NOT EXISTS location_names (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT UNIQUE NOT NULL,
+    sort_order INTEGER NOT NULL
+);
+
+INSERT OR IGNORE INTO location_names (name, sort_order) VALUES
+    ('Ancient City', 1),
+    ('Bastion Remnant', 2),
+    ('Desert Pyramid', 3),
+    ('End City', 4),
+    ('Igloo', 5),
+    ('Jungle Temple', 6),
+    ('Mineshaft', 7),
+    ('Nether Fortress', 8),
+    ('Ocean Monument', 9),
+    ('Pillager Outpost', 10),
+    ('Ruined Portal', 11),
+    ('Shipwreck', 12),
+    ('Spawn', 13),
+    ('Stronghold', 14),
+    ('Trial Chamber', 15),
+    ('Village', 16),
+    ('Witch Hut', 17),
+    ('Woodland Mansion', 18),
+    ('Other Landmark', 19);
+
 INSERT OR IGNORE INTO categories (name) VALUES
     ('Village'),
     ('Structure'),
