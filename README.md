@@ -23,10 +23,6 @@ The application just aims to provide a clean and intuitive user interface withou
 
 - each registered user's profile page displays the number of seeds they have added and a list of their contributions.
 
-- registered users can save seeds to their favorites and remove them from their favorites.
-
-- registered users can give their saved favorites custom names and search their favorites using these names.
-
 - each seed has a detail page, with edit and delete controls for its owner.
 
 - user profiles show a seed count, join date, and the user's seed posts.
@@ -37,34 +33,30 @@ The application just aims to provide a clean and intuitive user interface withou
 
 ## Setup
 
-- Clone the repository and open the project folder.
+1. Clone the repository and open the project folder.
+2. Create and activate a virtual environment:
 
-- Create and activate a virtual environment:
+   ```text
+   py -m venv venv
+   venv\Scripts\activate
+   ```
 
-```text
-python -m venv venv
-source venv/bin/activate        # Windows PowerShell: venv\Scripts\Activate.ps1
-```
+3. Install Flask:
 
-- Install Flask:
+   ```text
+   pip install flask
+   ```
 
-```text
-pip install flask
-```
+4. Start the app:
 
-- Create the DB:
+   ```text
+   py app.py
+   ```
 
-`
-Use command `sqlite3 minecraft-seeds-db.sqlite < schema.sql` to create the needed DB file from the Schema file.
+The application creates `minecraft-seeds-db.sqlite` and initializes the database
+from `schema.sql` on startup.
 
-
-- Start the app:
-
-```text
-python app.py
-```
-
-- Open [http://127.0.0.1:5000](http://127.0.0.1:5000) in a browser.
+Open [http://127.0.0.1:5000](http://127.0.0.1:5000) in a browser.
 
 ## SQLite database
 
