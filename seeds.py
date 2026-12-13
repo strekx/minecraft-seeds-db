@@ -34,7 +34,11 @@ def validate_seed(values):
     if not 1 <= len(values["seed"]) <= 64:
         errors.append("Seed number must be between 1 and 64 characters.")
     if values["launcher_edition"] not in launcher_editions:
-        errors.append("Launcher edition must be one of: " + ", ".join(launcher_editions) + ".")
+        errors.append(
+            "Launcher edition must be one of: "
+            + ", ".join(launcher_editions)
+            + "."
+        )
     if values["game_version"] not in game_versions:
         errors.append("Game version must be one of: " + ", ".join(game_versions) + ".")
     if len(values["description"]) > 500:
@@ -82,7 +86,9 @@ def get_user_seeds(user_id):
 
 def get_seed(seed_id):
     result = db.query_database(
-        """SELECT seeds.*, users.username
+        """SELECT seeds.id, seeds.user_id, seeds.title, seeds.seed,
+                  seeds.launcher_edition, seeds.game_version,
+                  seeds.description, users.username
            FROM seeds JOIN users ON users.id = seeds.user_id
            WHERE seeds.id = ?""",
         [seed_id],
@@ -91,7 +97,11 @@ def get_seed(seed_id):
 
 
 def get_seed_locations(seed_id, include_pending=False):
-    sql = """SELECT seed_locations.*, users.username
+    sql = """SELECT seed_locations.id, seed_locations.seed_id,
+                    seed_locations.user_id, seed_locations.name,
+                    seed_locations.x, seed_locations.y, seed_locations.z,
+                    seed_locations.description, seed_locations.approved,
+                    seed_locations.created_at, users.username
              FROM seed_locations
              JOIN users ON users.id = seed_locations.user_id
              WHERE seed_locations.seed_id = ?"""
