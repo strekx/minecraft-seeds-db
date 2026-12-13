@@ -42,13 +42,3 @@ def get_profile(user_id):
         [user_id],
     )
     return result[0] if result else None
-
-
-def get_user_seeds(user_id):
-    return db.query_database(
-        """SELECT id, user_id, title, seed, launcher_edition, game_version, description
-           FROM seeds
-           WHERE user_id = ?
-           ORDER BY id DESC""",
-        [user_id],
-    )
