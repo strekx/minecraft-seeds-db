@@ -107,3 +107,4 @@ of the full collection.
 The final Pylint report is available in
 [`pylint-report.md`](pylint-report.md).
 
+## Kiitos kurssista!
