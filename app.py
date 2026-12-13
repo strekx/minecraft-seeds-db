@@ -66,24 +66,36 @@ def read_seed_form():
 
 
 def show_seed_form(heading, values, errors):
-    return render_template("add_edit_seed.html", heading=heading, values=values,
-                           errors=errors,
-                           launcher_editions=seeds.get_launcher_editions(),
-                           game_versions=seeds.get_game_versions(),
-                           categories=categories.get_categories())
+    return render_template(
+        "add_edit_seed.html",
+        heading=heading,
+        values=values,
+        errors=errors,
+        launcher_editions=seeds.get_launcher_editions(),
+        game_versions=seeds.get_game_versions(),
+        categories=categories.get_categories(),
+    )
 
 
 @app.route("/")
 def index():
-    q = request.args.get("q", "").strip()
+    search_query = request.args.get("q", "").strip()
     launcher_edition = request.args.get("launcher_edition", "")
     game_version = request.args.get("game_version", "")
-    found = seeds.get_seeds(q, launcher_edition, game_version)
-    return render_template("index.html", seeds=found, q=q,
-                           launcher_edition=launcher_edition,
-                           game_version=game_version,
-                           launcher_editions=seeds.get_launcher_editions(),
-                           game_versions=seeds.get_game_versions())
+    found_seeds = seeds.get_seeds(
+        search_query,
+        launcher_edition,
+        game_version,
+    )
+    return render_template(
+        "index.html",
+        seeds=found_seeds,
+        search_query=search_query,
+        launcher_edition=launcher_edition,
+        game_version=game_version,
+        launcher_editions=seeds.get_launcher_editions(),
+        game_versions=seeds.get_game_versions(),
+    )
 
 
 @app.route("/new_seed", methods=["GET", "POST"])
@@ -124,16 +136,17 @@ def user_profile(user_id):
     profile = users.get_profile(user_id)
     if not profile:
         not_found()
+
+    profile_seeds = []
+    for seed in seeds.get_user_seeds(user_id):
+        seed_details = dict(seed)
+        seed_details["categories"] = categories.get_seed_categories(seed["id"])
+        profile_seeds.append(seed_details)
+
     return render_template(
         "user_profile.html",
         profile=profile,
-        seeds=[
-            {
-                **dict(seed),
-                "categories": categories.get_seed_categories(seed["id"]),
-            }
-            for seed in seeds.get_user_seeds(user_id)
-        ],
+        seeds=profile_seeds,
     )
 
 
@@ -244,8 +257,11 @@ def register():
         else:
             flash("Account created successfully. You can now sign in.")
             return redirect("/login")
-    return render_template("register.html", values={"username": username},
-                           errors=errors)
+    return render_template(
+        "register.html",
+        values={"username": username},
+        errors=errors,
+    )
 
 
 @app.route("/login", methods=["GET", "POST"])
@@ -263,8 +279,11 @@ def login():
         session["username"] = user["username"]
         flash("Signed in successfully.")
         return redirect("/")
-    return render_template("login.html", values={"username": username},
-                           errors=["Invalid username or password."])
+    return render_template(
+        "login.html",
+        values={"username": username},
+        errors=["Invalid username or password."],
+    )
 
 
 @app.route("/logout", methods=["POST"])
