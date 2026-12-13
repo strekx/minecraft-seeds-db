@@ -3,6 +3,7 @@ import re
 import categories
 import db
 
+
 def get_launcher_editions():
     rows = db.query_database(
         "SELECT name FROM launcher_editions ORDER BY sort_order, id"
@@ -49,16 +50,16 @@ def validate_seed(values):
     return errors
 
 
-def get_seeds(q="", launcher_edition="", game_version=""):
+def get_seeds(search_query="", launcher_edition="", game_version=""):
     sql = """SELECT seeds.id, seeds.user_id, seeds.title, seeds.seed,
                     seeds.launcher_edition, seeds.game_version,
                     seeds.description, users.username
              FROM seeds JOIN users ON users.id = seeds.user_id
              WHERE 1 = 1"""
     params = []
-    if q:
+    if search_query:
         sql += " AND (seeds.title LIKE ? OR seeds.description LIKE ? OR seeds.seed LIKE ?)"
-        params += [f"%{q}%"] * 3
+        params += [f"%{search_query}%"] * 3
     if launcher_edition:
         sql += " AND seeds.launcher_edition = ?"
         params.append(launcher_edition)
@@ -211,5 +212,7 @@ def update_seed(seed_id, user_id, values):
 
 
 def remove_seed(seed_id, user_id):
-    db.execute_query("DELETE FROM seeds WHERE id = ? AND user_id = ?",
-                     [seed_id, user_id])
+    db.execute_query(
+        "DELETE FROM seeds WHERE id = ? AND user_id = ?",
+        [seed_id, user_id],
+    )

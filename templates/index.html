@@ -5,7 +5,7 @@
 <form action="/" method="get">
   <p>
     <label for="q">Search</label><br>
-    <input type="text" id="q" name="q" value="{{ q }}" maxlength="64">
+    <input type="text" id="q" name="q" value="{{ search_query }}" maxlength="64">
   </p>
   <p>
     <label for="launcher_edition">Launcher edition</label><br>
@@ -29,12 +29,12 @@
 </form>
 <hr>
 
-{% for s in seeds %}
+{% for seed in seeds %}
 <article>
-  <h3><a href="/seed/{{ s.id }}">{{ s.title }}</a></h3>
-  <p>{{ s.launcher_edition }} | {{ s.game_version }} | Seed: {{ s.seed }}</p>
-  <p>{{ s.description }}</p>
-  <p>by <a href="/users/{{ s.user_id }}">{{ s.username }}</a></p>
+  <h3><a href="/seed/{{ seed.id }}">{{ seed.title }}</a></h3>
+  <p>{{ seed.launcher_edition }} | {{ seed.game_version }} | Seed: {{ seed.seed }}</p>
+  <p>{{ seed.description }}</p>
+  <p>by <a href="/users/{{ seed.user_id }}">{{ seed.username }}</a></p>
 </article>
 <hr>
 {% else %}

@@ -3,7 +3,7 @@
 {% block content %}
 <h2>{{ profile.username }}'s profile</h2>
 <p>Seeds posted: {{ profile.seed_count }}</p>
-<p>Member since:
+<p>Member since (UTC):
   {% if profile.joined_at %}{{ profile.joined_at }}{% else %}date not recorded{% endif %}
 </p>
 
