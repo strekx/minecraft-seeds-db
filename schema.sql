@@ -93,3 +93,9 @@ CREATE TABLE IF NOT EXISTS seed_locations (
     approved INTEGER NOT NULL DEFAULT 0,
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
+
+CREATE INDEX IF NOT EXISTS idx_seeds_launcher_version
+ON seeds(launcher_edition, game_version);
+
+CREATE INDEX IF NOT EXISTS idx_seeds_user_id
+ON seeds(user_id);
