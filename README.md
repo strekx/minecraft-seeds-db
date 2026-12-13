@@ -72,7 +72,7 @@ The application stores its data in `minecraft-seeds-db.sqlite`.
 The database structure is defined in `schema.sql`, including the `users`, `seeds`,
 `categories`, `seed_categories`, and `seed_locations` tables.
 
-Use command `sqlite3 minecraft-seeds-db.sqlite < schema.sql` to create this DB from the Schema file
+Use `sqlite3 minecraft-seeds-db.sqlite < schema.sql` to create this DB from the Schema file
 
 On Windows, if `sqlite3` is not recognized as a command, open
 [SQLite's download page](https://sqlite.org/download.html), install the SQLite
