@@ -40,4 +40,16 @@
 {% else %}
 <p>No seeds found.</p>
 {% endfor %}
+
+{% if page_count > 1 %}
+<nav aria-label="Search result pages">
+  {% if page > 1 %}
+    <a href="/?q={{ search_query }}&launcher_edition={{ launcher_edition }}&game_version={{ game_version }}&page={{ page - 1 }}">Previous</a>
+  {% endif %}
+  <span>Page {{ page }} of {{ page_count }}</span>
+  {% if page < page_count %}
+    <a href="/?q={{ search_query }}&launcher_edition={{ launcher_edition }}&game_version={{ game_version }}&page={{ page + 1 }}">Next</a>
+  {% endif %}
+</nav>
+{% endif %}
 {% endblock %}
