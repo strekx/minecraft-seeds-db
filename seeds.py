@@ -3,6 +3,8 @@ import re
 import categories
 import db
 
+SEEDS_PER_PAGE = 20
+
 
 def get_launcher_editions():
     rows = db.query_database(
@@ -54,24 +56,31 @@ def validate_seed(values):
     return errors
 
 
-def get_seeds(search_query="", launcher_edition="", game_version=""):
+def get_seeds(search_query="", launcher_edition="", game_version="", page=1):
     sql = """SELECT seeds.id, seeds.user_id, seeds.title, seeds.seed,
                     seeds.launcher_edition, seeds.game_version,
                     seeds.description, users.username
              FROM seeds JOIN users ON users.id = seeds.user_id
              WHERE 1 = 1"""
+    count_sql = "SELECT COUNT(*) AS result_count FROM seeds WHERE 1 = 1"
     params = []
     if search_query:
         sql += " AND (seeds.title LIKE ? OR seeds.description LIKE ? OR seeds.seed LIKE ?)"
+        count_sql += " AND (title LIKE ? OR description LIKE ? OR seed LIKE ?)"
         params += [f"%{search_query}%"] * 3
     if launcher_edition:
         sql += " AND seeds.launcher_edition = ?"
+        count_sql += " AND launcher_edition = ?"
         params.append(launcher_edition)
     if game_version:
         sql += " AND seeds.game_version = ?"
+        count_sql += " AND game_version = ?"
         params.append(game_version)
     sql += " ORDER BY seeds.id DESC"
-    return db.query_database(sql, params)
+    sql += " LIMIT ? OFFSET ?"
+    total_count = db.query_database(count_sql, params)[0]["result_count"]
+    offset = (max(page, 1) - 1) * SEEDS_PER_PAGE
+    return db.query_database(sql, params + [SEEDS_PER_PAGE, offset]), total_count
 
 
 def get_user_seeds(user_id):
