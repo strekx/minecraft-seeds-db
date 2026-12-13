@@ -83,3 +83,27 @@ command-line tools, and make sure the tools directory is on `PATH`.
 9. Open a user profile and confirm that the join date, seed count, categories, and seed list are displayed.
 10. Verify that invalid registration details, coordinates, and seed form values show validation errors.
 
+## Performance test
+
+The data-volume test used an in-memory SQLite database with 100,000 seed
+rows. The tested page was a filtered seed listing ordered by seed ID with a
+filter on launcher edition and game version, returning 20 rows from page 1001.
+Each query was measured 20 times and the average is reported.
+
+| Database index | Average loading time |
+| --- | --- |
+| Without index | 5.673 ms |
+| With `idx_seeds_launcher_version` | 0.736 ms |
+
+The application creates the composite index on `launcher_edition` and
+`game_version` during database initialization. It also uses
+`idx_seeds_user_id` for filtering a user's seed posts.
+
+The seed listing uses 20-row pagination, so queries only load one page instead
+of the full collection.
+
+## Pylint report
+
+The final Pylint report is available in
+[`pylint-report.md`](pylint-report.md).
+
