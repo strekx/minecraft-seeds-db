@@ -6,7 +6,11 @@ from flask import Flask
 from flask import abort, flash, redirect, render_template, request, session
 from werkzeug.exceptions import HTTPException
 
-import categories, config, db, seeds, users
+import categories
+import config
+import db
+import seeds
+import users
 
 app = Flask(__name__)
 app.secret_key = config.secret_key
@@ -16,17 +20,17 @@ db.initialize_database()
 
 
 @app.errorhandler(HTTPException)
-def handle_http_error(error):
+def handle_http_error(_error):
     return render_template(
         "error.html",
-        error_code=error.code,
-        error_name=error.name,
-        error_description=error.description,
-    ), error.code
+        error_code=_error.code,
+        error_name=_error.name,
+        error_description=_error.description,
+    ), _error.code
 
 
 @app.errorhandler(400)
-def handle_bad_request(error):
+def handle_bad_request(_error):
     return render_template(
         "error.html",
         error_code=400,
@@ -36,7 +40,7 @@ def handle_bad_request(error):
 
 
 @app.errorhandler(403)
-def handle_forbidden(error):
+def handle_forbidden(_error):
     return render_template(
         "error.html",
         error_code=403,
@@ -46,7 +50,7 @@ def handle_forbidden(error):
 
 
 @app.errorhandler(404)
-def handle_not_found(error):
+def handle_not_found(_error):
     return render_template(
         "error.html",
         error_code=404,
@@ -56,7 +60,7 @@ def handle_not_found(error):
 
 
 @app.errorhandler(500)
-def handle_internal_server_error(error):
+def handle_internal_server_error(_error):
     return render_template(
         "error.html",
         error_code=500,
@@ -125,11 +129,23 @@ def index():
     search_query = request.args.get("q", "").strip()
     launcher_edition = request.args.get("launcher_edition", "")
     game_version = request.args.get("game_version", "")
-    found_seeds = seeds.get_seeds(
+    try:
+        page = int(request.args.get("page", "1"))
+    except ValueError:
+        page = 1
+    found_seeds, total_count = seeds.get_seeds(
         search_query,
         launcher_edition,
         game_version,
+        page=page,
     )
+    page_count = max(1, (total_count + seeds.SEEDS_PER_PAGE - 1) // seeds.SEEDS_PER_PAGE)
+    page = min(max(page, 1), page_count)
+    if page != int(request.args.get("page", "1")):
+        return redirect(
+            f"/?q={search_query}&launcher_edition={launcher_edition}"
+            f"&game_version={game_version}&page={page}"
+        )
     return render_template(
         "index.html",
         seeds=found_seeds,
@@ -138,6 +154,8 @@ def index():
         game_version=game_version,
         launcher_editions=seeds.get_launcher_editions(),
         game_versions=seeds.get_game_versions(),
+        page=page,
+        page_count=page_count,
     )
 
 
